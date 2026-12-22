@@ -5,11 +5,11 @@ edition = "2021"
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-rmcp = { version = "0.1", features = ["server", "transport-io"] }
+rmcp = { version = "3.16.0", default-features = false, features = ["server", "transport-io", "macros"] }
 chromiumoxide = { version = "0.7", features = ["tokio-runtime"] }
 futures = "0.3"
 dom_smoothie = "0.13"
 htmd = "0.1"
 serde = { version = "1", features = ["derive"] }
-schemars = "0.8"
+schemars = "1"
 
