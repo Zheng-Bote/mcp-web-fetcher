@@ -2,8 +2,10 @@ use chromiumoxide::browser::{Browser, BrowserConfig};
 use dom_smoothie::Readability;
 use futures::StreamExt;
 use rmcp::{
-    model::{CallToolResult, Content, ServerCapabilities, ServerInfo},
-    tool, ServerHandler, ServiceExt,
+    ErrorData, ServerHandler, ServiceExt,
+    handler::server::{tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
+    tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +18,10 @@ struct FetchArgs {
 }
 
 #[derive(Clone)]
-struct WebFetcherServer;
+struct WebFetcherServer {
+    #[allow(dead_code)]
+    tool_router: ToolRouter<Self>,
+}
 
 async fn fetch_markdown(url: &str) -> Result<String, String> {
     let config = BrowserConfig::builder()
@@ -63,28 +68,35 @@ async fn fetch_markdown(url: &str) -> Result<String, String> {
     Ok(htmd::convert(&cleaned_html).unwrap_or(cleaned_html))
 }
 
-#[tool(tool_box)]
+#[tool_router]
 impl WebFetcherServer {
+    fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+        }
+    }
+
     #[tool(description = "Laedt eine Webseite mit JavaScript und gibt den bereinigten Hauptinhalt als Markdown zurueck")]
     async fn fetch_page_markdown(
         &self,
-        #[tool(aggr)] args: FetchArgs,
-    ) -> Result<CallToolResult, rmcp::Error> {
+        Parameters(args): Parameters<FetchArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
         match fetch_markdown(&args.url).await {
-            Ok(markdown) => Ok(CallToolResult::success(vec![Content::text(markdown)])),
-            Err(e) => Err(rmcp::Error::internal_error(e, None)),
+            Ok(markdown) => Ok(CallToolResult::success(vec![ContentBlock::text(markdown)])),
+            Err(e) => Err(ErrorData::internal_error(e, None)),
         }
     }
 }
 
-#[tool(tool_box)]
+#[tool_handler]
 impl ServerHandler for WebFetcherServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo {
-            instructions: Some("Web-to-Markdown MCP Server".into()),
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
-            ..Default::default()
-        }
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                "mcp-web-fetcher",
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions("Web-to-Markdown MCP Server")
     }
 }
 
@@ -105,7 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // MCP-Modus: Startet den Server ueber stdio
-    let service = WebFetcherServer
+    let service = WebFetcherServer::new()
         .serve(rmcp::transport::stdio())
         .await?;
     service.waiting().await?;
